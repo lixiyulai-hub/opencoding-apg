@@ -30,6 +30,29 @@ def complete_session(platform, **overrides):
 
 
 class DecisionTests(unittest.TestCase):
+    def test_ordered_platform_recommendation_is_ready_and_records_later_scope(self):
+        for answer, primary, later in (("先网页，小程序以后再说", "web", "mini_program"),
+                                      ("先小程序，网页以后再说", "mini_program", "web")):
+            with self.subTest(answer=answer):
+                value = build_recommendation(complete_session(answer))
+                self.assertEqual(value["status"], "ready")
+                self.assertEqual(value["platforms"]["primary"], primary)
+                self.assertEqual(value["platforms"]["requested"], [primary, later])
+                self.assertIn(later, value["platforms"]["reason"])
+                self.assertIn("后续", value["platforms"]["reason"])
+                self.assertEqual(value["unresolved"], [])
+
+    def test_platform_unresolved_reason_has_one_canonical_prefix(self):
+        value = build_recommendation(complete_session("网页和小程序"))
+        reasons = [item for item in value["unresolved"] if "multiple_targets_need_scope_order" in item]
+        self.assertEqual(reasons, ["platform:multiple_targets_need_scope_order"])
+
+    def test_web_client_reason_describes_browser_use_without_workbench_template(self):
+        value = build_recommendation(complete_session("网页", multi_user="需要"))
+        reason = value["stack"]["client"]["reason"]
+        self.assertIn("浏览器", reason)
+        self.assertNotIn("本地网页工作台", reason)
+
     def test_supported_platforms_have_concrete_stack_metadata(self):
         self.assertEqual(set(SUPPORTED_PLATFORMS), {"windows", "macos", "ios", "android", "web", "mini_program", "cli"})
         for platform in SUPPORTED_PLATFORMS:

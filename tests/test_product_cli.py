@@ -87,6 +87,29 @@ def scheduler_task(task_id: str) -> dict[str, object]:
 
 
 class ProductCliSubprocessTests(unittest.TestCase):
+    def test_help_explains_new_project_root_and_native_vs_apg_start(self):
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            cli_module.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        help_text = " ".join(output.getvalue().split())
+        for phrase in ("可为空目录", "业务项目", "原生需求会话", "APG init 预览", "不是原生会话的前置条件"):
+            self.assertIn(phrase, help_text)
+
+    def test_cli_frontier_displays_reason_and_old_new_answers(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            cli_module._print_frontier({
+                "session": {"id": "session-confirm", "revision": 2},
+                "frontier": [{"id": "platform", "question": "希望在哪里使用？", "why": "确认平台",
+                              "status": "needs_confirmation", "reason_codes": ["answer_conflict"],
+                              "previous": "网页", "answer": "小程序", "hint": "再次回答以确认"}],
+            })
+        self.assertIn("answer_conflict", output.getvalue())
+        self.assertIn("网页", output.getvalue())
+        self.assertIn("小程序", output.getvalue())
+        self.assertIn("再次回答以确认", output.getvalue())
+
     def test_help_and_host_boundary_are_available_without_network(self):
         with tempfile.TemporaryDirectory() as directory:
             result = run_cli(Path(directory), "", "--help")

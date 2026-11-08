@@ -1,6 +1,6 @@
 import unittest
 
-from opencoding.intake import answer_question, new_session, next_questions
+from opencoding.intake import answer_question, interpret_answer, new_session, next_questions
 
 
 ALL_ANSWERS = {
@@ -29,6 +29,78 @@ def complete_session(overrides=None):
 
 
 class IntakeTests(unittest.TestCase):
+    def test_non_negative_bu_words_do_not_block_affirmative_answers(self):
+        for word in ("不同", "不断", "不错", "不少", "不久", "不仅", "不管", "不但", "不过", "不论", "不如", "不止"):
+            with self.subTest(word=word):
+                parsed = interpret_answer("cross_device", f"需要，{word}设备之间同步")
+                self.assertEqual(parsed["kind"], "affirmative")
+                self.assertIs(parsed["value"], True)
+                self.assertEqual(parsed["reason_codes"], [])
+
+    def test_same_direction_negations_and_negative_verbs_are_negative(self):
+        for question, answer in (("file_storage", "否，不需要上传附件"),
+                                 ("notifications", "不需要，也不用发通知"),
+                                 ("payments", "首阶段不收费"),
+                                 ("notifications", "不发送通知")):
+            with self.subTest(answer=answer):
+                parsed = interpret_answer(question, answer)
+                self.assertEqual(parsed["kind"], "negative")
+                self.assertIs(parsed["value"], False)
+
+    def test_mixed_and_nested_negations_still_need_clarification(self):
+        for answer in ("需要，但不需要实时", "不收费，但需要订单", "不是不需要通知", "需要，不同设备不发送通知"):
+            with self.subTest(answer=answer):
+                parsed = interpret_answer("notifications", answer)
+                self.assertEqual(parsed["kind"], "ambiguous")
+                self.assertIsNone(parsed["value"])
+
+    def test_ordered_platform_answers_record_primary_and_later_platforms(self):
+        for answer, primary, later in (
+            ("先网页，小程序以后再说", "web", "mini_program"),
+            ("网页，后续可能做小程序", "web", "mini_program"),
+            ("先网页，后小程序", "web", "mini_program"),
+            ("小程序以后再说，先网页", "web", "mini_program"),
+            ("先小程序，网页以后再说", "mini_program", "web"),
+        ):
+            with self.subTest(answer=answer):
+                session = answer_question(new_session("分期产品"), "platform", answer)
+                parsed = session["requirements"]["platform"]
+                self.assertEqual(parsed["kind"], "known")
+                self.assertEqual(parsed["value"], primary)
+                self.assertEqual(parsed["platforms"], [primary, later])
+                self.assertNotIn("platform", [row["id"] for row in next_questions(session)])
+                self.assertEqual(session["answers"]["platform"], answer)
+
+    def test_unordered_platform_answers_still_need_scope_order(self):
+        for answer in ("网页和小程序", "先网页和小程序", "以后做网页和小程序"):
+            with self.subTest(answer=answer):
+                parsed = interpret_answer("platform", answer)
+                self.assertEqual(parsed["kind"], "ambiguous")
+                self.assertIn("platform_multiple_targets_need_scope_order", parsed["reason_codes"])
+
+    def test_reordering_primary_platform_requires_confirmation(self):
+        session = answer_question(new_session("分期产品"), "platform", "先网页，小程序以后再说")
+        changed = answer_question(session, "platform", "先小程序，网页以后再说")
+        self.assertEqual(changed["requirements"]["platform"]["kind"], "conflict")
+        confirmed = answer_question(changed, "platform", "先小程序，网页以后再说")
+        self.assertEqual(confirmed["requirements"]["platform"]["value"], "mini_program")
+        self.assertNotIn("platform", [row["id"] for row in next_questions(confirmed)])
+
+    def test_next_questions_include_reason_codes_and_confirmation_context(self):
+        session = answer_question(new_session("工具"), "platform", "网页和小程序")
+        items = {row["id"]: row for row in next_questions(session)}
+        self.assertEqual(items["platform"].get("reason_codes"), ["platform_multiple_targets_need_scope_order"])
+        self.assertEqual(items["audience"].get("reason_codes"), [])
+        session = answer_question(session, "notifications", "需要")
+        session = answer_question(session, "notifications", "不需要")
+        session = answer_question(session, "audience", "居民")
+        item = next(row for row in next_questions(session) if row["id"] == "notifications")
+        self.assertEqual(item["status"], "needs_confirmation")
+        self.assertEqual(item.get("previous"), "需要")
+        self.assertEqual(item.get("answer"), "不需要")
+        self.assertIn("再次回答以确认", item.get("hint", ""))
+        self.assertIn("answer_conflict", item["reason_codes"])
+
     def test_revision_zero_and_new_business_questions_are_in_schema(self):
         session = new_session("帮我做一个学习工具")
 

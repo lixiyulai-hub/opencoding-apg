@@ -40,7 +40,7 @@ _UNKNOWN_MARKERS = ("暂时不知道", "无法判断", "不确定", "不清楚",
 _NO_MARKERS = ("不需要", "不支持", "不是", "并不是", "并非", "不可以", "不能", "不希望", "不愿意", "不想要", "不想", "不要", "不用", "无需", "不涉及", "没有", "否", "no", "false", "拒绝")
 _YES_MARKERS = ("需要", "想要", "要", "是", "有", "可以", "支持", "希望", "yes", "true")
 _NEGATION_RE = re.compile(r"(?:不需要|不支持|不是|并不是|并非|不可以|不能|不希望|不愿意|不想要|不想|不要|不用|无需|不涉及|没有|否|拒绝|no|false)")
-_UNCONSUMED_NEGATION_RE = re.compile(r"(?<!不)不[\u4e00-\u9fff]{1,8}")
+_UNCONSUMED_NEGATION_RE = re.compile(r"(?<!不)不(?!(?:同|断|错|少|久|仅|管|但|过|论|如|止))[\u4e00-\u9fff]{1,8}")
 
 _SECRET_PATTERNS = (
     re.compile(r"(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?-----END [^-\r\n]*PRIVATE KEY-----"),
@@ -110,20 +110,48 @@ def _platforms_in(value: str) -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(requested)), list(dict.fromkeys(excluded))
 
 
+def _ordered_platforms(value: str, requested: list[str]) -> list[str] | None:
+    """Keep explicit first/later scope in the existing ordered platform list."""
+
+    first: list[str] = []
+    later: list[str] = []
+    mentioned: list[str] = []
+    for clause in re.split(r"[，,。；;\n]", _normalise(value)):
+        platforms, _ = _platforms_in(clause)
+        platforms = [item for item in platforms if item in requested]
+        if not platforms:
+            continue
+        if len(platforms) != 1:
+            return None
+        platform = platforms[0]
+        mentioned.append(platform)
+        if re.search(r"以后|后续|之后|将来|未来|再说|稍后|^后", clause):
+            later.append(platform)
+        elif re.search(r"先|首发|首选|首阶段|第一阶段|目前|当前|现在", clause):
+            first.append(platform)
+    if set(first) & set(later) or len(set(first)) > 1:
+        return None
+    candidates = list(dict.fromkeys(first or [item for item in mentioned if item not in later]))
+    if len(candidates) != 1 or (not first and not later) or set(mentioned) != set(requested):
+        return None
+    primary = candidates[0]
+    return [primary, *dict.fromkeys(item for item in mentioned if item != primary)]
+
+
 def _interpret_boolean(clean: str) -> tuple[str, bool | None, list[str]]:
     normalised = _normalise(clean)
     if _contains_marker(normalised, _UNKNOWN_MARKERS):
         return "unknown", None, ["answer_unknown"]
-    negations = _NEGATION_RE.findall(normalised)
-    if len(negations) > 1:
+    negations = list(_NEGATION_RE.finditer(normalised))
+    if any(left.group() != "否" and not normalised[left.end():right.start()].strip()
+           for left, right in zip(negations, negations[1:])):
         return "ambiguous", None, ["answer_ambiguous"]
     has_no = _contains_marker(normalised, _NO_MARKERS)
     has_yes = _marker_present_without_negation(normalised)
     remainder = normalised
     for marker in sorted(_NO_MARKERS, key=len, reverse=True):
         remainder = remainder.replace(marker, " ")
-    if _UNCONSUMED_NEGATION_RE.search(remainder):
-        return "ambiguous", None, ["answer_ambiguous"]
+    has_no = has_no or bool(_UNCONSUMED_NEGATION_RE.search(remainder))
     if has_no and has_yes:
         return "ambiguous", None, ["answer_ambiguous"]
     if has_no:
@@ -261,8 +289,12 @@ def interpret_answer(question_id: str, answer: str) -> dict[str, Any]:
     normalised = _normalise(clean)
     if question_id == "platform":
         requested, excluded = _platforms_in(clean)
+        ordered = _ordered_platforms(clean, requested) if len(requested) > 1 else None
         if _contains_marker(normalised, _UNKNOWN_MARKERS):
             kind, reason = "unknown", ["platform_unknown"]
+        elif ordered:
+            requested = ordered
+            kind, reason = "known", []
         elif len(requested) > 1:
             kind, reason = "ambiguous", ["platform_multiple_targets_need_scope_order"]
         elif requested:
@@ -271,7 +303,7 @@ def interpret_answer(question_id: str, answer: str) -> dict[str, Any]:
             kind, reason = "ambiguous", ["platform_all_excluded"]
         else:
             kind, reason = "ambiguous", ["platform_unrecognised"]
-        return {"kind": kind, "value": requested[0] if len(requested) == 1 else None, "platforms": requested, "reason_codes": reason, "source": "user"}
+        return {"kind": kind, "value": requested[0] if kind == "known" else None, "platforms": requested, "reason_codes": reason, "source": "user"}
     if question_id in {"data_persistence", "cross_device", "file_storage", "external_data", "admin_access", "account_access", "notifications", "payments", "multi_user"}:
         kind, value, reason = _interpret_boolean(clean)
         return {"kind": kind, "value": value, "platforms": [], "reason_codes": reason, "source": "user"}
@@ -289,7 +321,10 @@ def _is_conflict(previous: dict[str, Any] | None, current: dict[str, Any]) -> bo
         return True
     old = set(previous.get("platforms", []))
     new = set(current.get("platforms", []))
-    return bool(old and new and old != new)
+    return bool(old and new and (old != new or (
+        previous.get("kind") == current.get("kind") == "known"
+        and previous.get("value") != current.get("value")
+    )))
 
 
 def _resolved(requirement: dict[str, Any]) -> bool:
@@ -344,18 +379,21 @@ def next_questions(session: dict[str, Any]) -> list[dict[str, Any]]:
     for question in QUESTION_DEFINITIONS:
         question_id = question["id"]
         requirement = session["requirements"].get(question_id)
+        item = deepcopy(question)
         if question_id not in session["answers"]:
-            item = deepcopy(question)
             item["status"] = "unanswered"
-            result.append(item)
         elif requirement and requirement.get("conflict"):
-            item = deepcopy(question)
             item["status"] = "needs_confirmation"
-            result.append(item)
+            history = next(row for row in reversed(session["answer_history"]) if row["question_id"] == question_id)
+            item["previous"] = history["previous"]
+            item["answer"] = history["answer"]
+            item["hint"] = "答案与之前的选择不同，请按新答案再次回答以确认。"
         elif requirement and requirement.get("kind") in {"unknown", "ambiguous"}:
-            item = deepcopy(question)
             item["status"] = "needs_clarification"
-            result.append(item)
+        else:
+            continue
+        item["reason_codes"] = list(requirement.get("reason_codes", [])) if requirement else []
+        result.append(item)
     return result
 
 

@@ -224,9 +224,15 @@ def render_documents(recommendation: dict, task_plan: Mapping[str, Any] | None =
             unresolved.append(item)
     context = _business_context(recommendation)
     scenario_lines = [f"{item['id']}：{item['title']}（{item['actor']}）→ {item['action']}，结果：{item['result']}。来源：{item['source']}" for item in project["scenarios"]]
+    stack_lines = []
+    for key, value in recommendation["stack"].items():
+        technology = value["technology"].rstrip("。.!！?？；;，, \t\r\n")
+        reason = value["reason"].rstrip("。.!！?？；;，, \t\r\n")
+        alternatives = ", ".join(item.rstrip("。.!！?？；;，, \t\r\n") for item in value["alternatives"]) or "无"
+        stack_lines.append(f"{key}：{technology}。理由：{reason}。替代方案：{alternatives}。")
     docs: dict[str, str] = {
         "AGENTS.md": "\n".join(["# 项目工作规则", "", "本文件规定本项目计划阶段的范围、验证方式和确认边界。", "", "## 允许范围", "", _bullet(["只围绕已确认的业务目标与场景编写计划。", "所有实现任务均为待执行计划，不代表代码已经存在或已经通过验证。", "不调用 Host、Provider、网络、凭据或真实业务服务。", "外部服务激活、部署、发布和真实数据使用必须单独确认。"]), "", "## 当前业务上下文", "", *context, "", "## 验证", "", "- 使用离线单元测试和任务图校验；失败时保留证据并停止自动推进。"]),
-        "memory.md": "\n".join(["# 决策记忆", "", "这里记录业务事实、选择理由和未解决问题，不替代执行日志。", "", "## 已确认事实", "", *context, "", "## 业务场景", "", _bullet(scenario_lines), "", "## 方案选择", "", _bullet([f"{key}：{value['technology']}。理由：{value['reason']}。替代方案：{', '.join(value['alternatives']) or '无'}。" for key, value in recommendation["stack"].items()]), "", "## 未解决问题", "", _bullet(unresolved)]),
+        "memory.md": "\n".join(["# 决策记忆", "", "这里记录业务事实、选择理由和未解决问题，不替代执行日志。", "", "## 已确认事实", "", *context, "", "## 业务场景", "", _bullet(scenario_lines), "", "## 方案选择", "", _bullet(stack_lines), "", "## 未解决问题", "", _bullet(unresolved)]),
         "PRG.md": "\n".join(["# 自动推进规则", "", "本文件描述规划事务如何自动推进，不是第二份产品需求书。", "", "## 状态循环", "", _bullet(["INSPECT：读取当前事实、版本和既有证据。", "PROGRESS：记录当前阶段和可计算的进展。", "PLAN：从同一任务图生成顺序、依赖和验收。", "DISPATCH：仅派发离线、可逆的本地规划工作。", "VALIDATE：校验结构、路径、依赖、证据和业务结果。", "REPORT：写入结果、哈希、失败项和限制。", "REQUEUE：只有在失败项可定位且恢复条件满足时重新排队。"]), "", "## FREEZE 与恢复", "", _bullet(["首次失败立即 FREEZE，保留原始输入、receipt、快照和部分结果，不覆盖后续用户修改。", "只有修复原因、重新通过结构校验、确认输入与证据哈希未漂移后，才可从失败任务重新排队。", "普通本地事务可自动继续；Provider、Host、凭据、真实数据、部署和发布到达边界时必须重新确认。"]), "", "## 当前范围", "", *context, "", "## 当前状态", "", f"- Recommendation：{status}；平台：{platform}。", f"- 版本：session `{recommendation['session_id']}` revision {recommendation['revision']}。"]),
         "plan.md": "\n".join(["# 交付计划", "", "本文件由同一份 TaskPlan 任务图生成，只描述待执行工作，不执行命令或写入用户项目。", "", "## 业务目标", "", *context, "", "## 任务顺序", "", _bullet([f"{task['id']}：{task['title']}（依赖：{', '.join(task['depends_on']) or '无'}；产物：{', '.join(task['outputs']) or '无'}；验收：{'；'.join(task['acceptance']) or '无'}；回滚：{task['rollback']}；激活边界：{task['activation_gate']['reason']}）" for task in task_plan.get("tasks", [])] if task_plan else ["等待 TaskPlan 生成后注入任务图。"]), "", "## 波次", "", _bullet([f"第 {index + 1} 波：{', '.join(wave)}" for index, wave in enumerate(task_plan.get("waves", []))] if task_plan else []), "", "## 验收与回滚", "", _bullet(["每项任务必须绑定具体业务结果、源码或测试输出路径。", "失败时只保留可识别的部分结果，按 receipt 和 before/after 哈希恢复。", *recommendation["acceptance"]]), "", "## 待解决问题", "", _bullet(unresolved)]),
         "product.md": "\n".join(["# 产品定义", "", *context, "", "## 业务场景", "", _bullet(scenario_lines), "", "## 业务验收", "", _bullet(recommendation["acceptance"])]),

@@ -13,7 +13,7 @@ from .decisions import build_recommendation, derive_fact_constraints, evaluate_f
 from .documents import document_names, render_documents, validate_recommendation
 from .document_paths import merge_documents, resolve_document_paths
 from .facts import FactError, build_decision_record, list_facts
-from .intake import QUESTION_DEFINITIONS, answer_question, new_session
+from .intake import QUESTION_DEFINITIONS, answer_question, new_session, next_questions
 from . import plansource  # CP5 §4.2：唯一的 AI 派生计划来源
 from .planning import build_task_plan, validate_task_plan
 from .scheduler import SchedulerSnapshotError, read_snapshot
@@ -238,21 +238,10 @@ def _settled(session: Mapping[str, Any], question_id: str) -> bool:
     return bool(requirement and requirement.get("kind") in {"known", "affirmative", "negative"} and not requirement.get("conflict"))
 
 
-def _question_status(session: Mapping[str, Any], question_id: str) -> str:
-    if question_id not in session["answers"]:
-        return "unanswered"
-    requirement = session["requirements"].get(question_id, {})
-    if requirement.get("conflict"):
-        return "needs_confirmation"
-    if requirement.get("kind") in {"unknown", "ambiguous"}:
-        return "needs_clarification"
-    return "answered"
-
-
 def derive_frontier(session: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Derive the current dependency frontier without persisting a new schema."""
 
-    by_id = {item["id"]: item for item in QUESTION_DEFINITIONS}
+    by_id = {item["id"]: item for item in next_questions(dict(session))}
     ids: list[str] = []
     if not _settled(session, "audience"):
         ids.append("audience")
@@ -262,12 +251,7 @@ def derive_frontier(session: Mapping[str, Any]) -> list[dict[str, Any]]:
         ids.append("outcome")
     if _settled(session, "audience") and _settled(session, "outcome") and _settled(session, "platform"):
         ids.extend(item_id for item_id in _CAPABILITY_IDS if not _settled(session, item_id))
-    result: list[dict[str, Any]] = []
-    for question_id in ids:
-        item = deepcopy(by_id[question_id])
-        item["status"] = _question_status(session, question_id)
-        result.append(item)
-    return result
+    return [by_id[question_id] for question_id in ids]
 
 
 def _graph(session: dict[str, Any], facts: list[Mapping[str, Any]] | None = None,

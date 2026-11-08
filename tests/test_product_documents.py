@@ -70,6 +70,16 @@ def recommendation(*, revision=1, status="ready", payment="not_needed", notifica
 
 
 class ProductDocumentsTests(unittest.TestCase):
+    def test_memory_stack_sentences_strip_trailing_punctuation_before_joining(self):
+        value = recommendation()
+        for item in value["stack"].values():
+            item["technology"] = "TypeScript。"
+            item["reason"] = "通过浏览器访问。"
+            item["alternatives"] = ["原生网页。"]
+        memory = render_documents(value)["memory.md"]
+        self.assertNotIn("。。", memory)
+        self.assertIn("TypeScript。理由：通过浏览器访问。替代方案：原生网页。", memory)
+
     def test_core_documents_are_chinese_and_carry_business_context(self):
         docs = render_documents(recommendation())
         for name in ("AGENTS.md", "memory.md", "PRG.md", "plan.md"):

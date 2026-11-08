@@ -126,10 +126,12 @@ def _platform_recommendation(requirements: dict[str, dict[str, Any]]) -> dict[st
         unresolved.append("platform:needs_user_confirmation")
         reason = "没有得到可确认的平台，先给出网页低置信度草案；系统不会把默认建议伪装成用户选择。"
     else:
-        primary = requested[0]
-        confidence = "high" if len(requested) == 1 and requirement.get("kind") == "known" else "medium"
+        primary = requirement["value"] if requirement.get("kind") == "known" else requested[0]
+        confidence = "high" if requirement.get("kind") == "known" else "medium"
         reason = "根据用户明确提到的平台生成建议；多个平台需要确认首要范围和顺序。"
-        if len(requested) > 1:
+        if len(requested) > 1 and requirement.get("kind") == "known":
+            reason = f"用户已明确首发平台为 {primary}；后续平台：{', '.join(requested[1:])}，实施前再确认范围。"
+        elif len(requested) > 1:
             unresolved.append("platform:multiple_targets_need_scope_order")
     if requirement.get("kind") in {"unknown", "ambiguous", "conflict"}:
         unresolved.append("platform:needs_user_confirmation")
@@ -154,7 +156,7 @@ def _stack(primary: str, needs: dict[str, str]) -> dict[str, dict[str, Any]]:
         "macos": ("SwiftUI + Xcode", ["Tauri 2 + TypeScript"], "适合 Mac 原生桌面体验，后续需要 macOS 环境实测。"),
         "ios": ("SwiftUI + Xcode", ["React Native"], "适合苹果手机原生交互，后续需要 iOS 构建实测。"),
         "android": ("Kotlin + Jetpack Compose", ["Flutter"], "适合安卓原生交互，后续需要 Android 构建实测。"),
-        "web": ("TypeScript + Vite", ["原生 HTML/CSS/JavaScript"], "适合先做本地网页工作台，浏览器兼容性需要实测。"),
+        "web": ("TypeScript + Vite", ["原生 HTML/CSS/JavaScript"], "支持通过浏览器访问的网页交互；具体功能和浏览器兼容性需要按业务场景实测。"),
         "mini_program": ("微信小程序原生 WXML/基础库", ["跨端小程序框架"], "适合小程序首屏和平台能力，需开发工具与真机实测。"),
         "cli": ("Python 3.11+ argparse", ["Rust clap"], "适合中文命令行向导和离线运行，需目标终端实测。"),
     }
@@ -283,7 +285,7 @@ def build_recommendation(session: dict[str, Any], constraints: list[Mapping[str,
             unresolved.append(f"{question_id}:unanswered")
         elif requirement and requirement.get("kind") in {"unknown", "ambiguous", "conflict"}:
             for code in requirement.get("reason_codes", ["unresolved"]):
-                unresolved.append(f"{question_id}:{code}")
+                unresolved.append(f"{question_id}:{code.removeprefix(question_id + '_')}")
         if requirement and requirement.get("conflict"):
             unresolved.append(f"{question_id}:answer_conflict")
     unresolved = list(dict.fromkeys(unresolved))

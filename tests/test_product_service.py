@@ -88,6 +88,26 @@ def _save_child(root_text: str, session_id: str, revision: int, queue) -> None:
 
 
 class ProductServiceTests(unittest.TestCase):
+    def test_frontier_explains_unresolved_answers_and_survives_confirmation_roundtrip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            view = create_session(root, "分期网页产品")
+            session_id = view["session"]["id"]
+            self.assertEqual(view["frontier"][0].get("reason_codes"), [])
+            view = submit_answer(root, session_id, view["session"]["revision"], "platform", "网页和小程序")
+            item = next(row for row in view["frontier"] if row["id"] == "platform")
+            self.assertEqual(item.get("reason_codes"), ["platform_multiple_targets_need_scope_order"])
+            for answer in ("网页", "小程序"):
+                view = submit_answer(root, session_id, view["session"]["revision"], "platform", answer)
+            view = submit_answer(root, session_id, view["session"]["revision"], "audience", "居民")
+            item = next(row for row in view["frontier"] if row["id"] == "platform")
+            self.assertEqual(item["status"], "needs_confirmation")
+            self.assertEqual(item.get("previous"), "网页")
+            self.assertEqual(item.get("answer"), "小程序")
+            self.assertIn("再次回答以确认", item.get("hint", ""))
+            view = submit_answer(root, session_id, view["session"]["revision"], "platform", "小程序")
+            self.assertNotIn("platform", [row["id"] for row in view["frontier"]])
+
     def test_evaluation_requires_explicit_persisted_adoption_before_execution_binding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

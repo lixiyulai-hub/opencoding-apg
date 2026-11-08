@@ -55,8 +55,12 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m opencoding",
         description="OpenCoding 中文入口：离线问答、方案预览、精确本地文档确认与回滚。",
+        epilog=("新项目：先创建业务项目目录，再运行 python -m opencoding --root <绝对路径>，"
+                "即可开始原生需求会话。--root 指向业务项目，不是 OpenCoding 运行时源码目录。"
+                "使用 /opencoding 技能建立项目治理时，先准备 APG init 预览；"
+                "APG 初始化不是原生会话的前置条件，也不会由本命令自动执行。"),
     )
-    parser.add_argument("--root", required=True, help="已有本地项目根目录（绝对路径）")
+    parser.add_argument("--root", required=True, help="业务项目根目录的绝对路径，需先创建，可为空目录")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", metavar="SESSION_ID", help="恢复指定会话")
     mode.add_argument("--list", action="store_true", help="列出本地会话")
@@ -255,6 +259,11 @@ def _print_frontier(view: dict[str, Any]) -> None:
         print("本轮需要确认的问题：")
         for item in view["frontier"]:
             print(f"- {item['id']}：{item['question']}（{item['why']}）")
+            if item.get("reason_codes"):
+                print("  待确认原因：" + "；".join(item["reason_codes"]))
+            if item.get("status") == "needs_confirmation":
+                print(f"  旧答案：{item['previous']}；新答案：{item['answer']}")
+                print("  " + item["hint"])
 
 
 def _show_plan(view: dict[str, Any]) -> None:
