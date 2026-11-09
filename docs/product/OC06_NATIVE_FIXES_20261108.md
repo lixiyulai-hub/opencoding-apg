@@ -183,3 +183,75 @@ python -X utf8 -m unittest
 改动：`opencoding/intake.py`、`opencoding/installation_manifest.json`、`tests/test_product_intake.py`、`tests/test_product_decisions.py`、本报告；外部进度文件：`E:/OCRA智能体编排/orchestration/state/progress/oc06-native-fixes-20261108-fix1.md`。本地提交 SHA 将写入进度文件及 worker_done。
 
 知识库查询命中 OpenCoding 上游修复记录（`pending-user`），仅作边界参考；Hindsight 返回 `available=false`、WinError 10013，未取得召回。未安装、未 push、未合并、未发布、未修改 APG 控制器或全局配置；未使用子智能体。已有未跟踪缓存和 domain target 目录不纳入提交。既有持久会话未迁移；自动回归不能代替协调器独立复核或真实项目验收。
+
+
+## 返修 fix2：#7 平台后置排除（2026-11-09）
+
+业务键：`oc06-native-fixes-20261108-fix2`，attempt 1。基线：`48abe08832543502bb9294e49b22d3ab362f6f65`；分支：`oc06/native-intake-fixes-20261108`。二审 FAIL 的阻断为“小程序以后也不做 / 之后不做”仍进入后续平台。本节只记录本轮修复，不改写二审结果。
+
+当前状态：RED → GREEN、指定 5 模块、全量、manifest 与 preflight 已通过；本轮本地修复完成，最后一轮独立复核待协调器发起。
+
+### 最小修复与边界
+
+- `_platforms_in` 的后置匹配允许平台名与否定词之间出现“以后 / 之后 / 后续 / 暂时 / 也 / 都 / 先”的组合及空白，增加“不考虑”否定词；后缀截取到当前分句结束，替换原有 10 字符截断。
+- 匹配只跳过上述时间词和副词，不搜索任意后缀，因此其他平台名、分句分隔符和“再说 / 再做”不会被跨过。前置排除及明确首发/后续顺序逻辑继续沿用。
+- 单平台推荐理由改为“根据用户明确提到的单个平台生成建议。”；有序多平台和待澄清多平台仍使用各自理由。
+
+| 场景 | 本轮定向验证结果 |
+|---|---|
+| 先网页，小程序以后也不做 / 之后不做 / 暂时不考虑 | known web，platforms=[web]；推荐 ready，无后续平台 |
+| 小程序后续不要 / 也不做 / 都不要 / 先不做 / 之后暂不做（前有先网页） | 仅保留 web |
+| 小程序以后也暂时都先不考虑（含空白变体） | 超过原 10 字符范围仍正确排除 |
+| 先网页，微信小程序以后也不做；先小程序，网页以后也不做 | 别名及反向平台均正确排除 |
+| 小程序以后也不做 / 之后不做 / 暂时不考虑（没有其他平台） | ambiguous，platforms=[]，platform_all_excluded |
+| 先网页，小程序以后再说 / 以后再做 / 之后再做；网页，后续可能做小程序 | known web，小程序仍为后续平台 |
+| 不做小程序，先网页 | known web，单平台推荐理由不再声称“多个平台” |
+| 现在要网页，也要小程序；网页和小程序 | 仍需澄清 |
+| 网页以后 + 分隔符 + 不做小程序；网页以后小程序不做 | 不把另一分句或另一个平台的否定归给网页 |
+| 先网页，小程序以后再做，命令行之后不做 | platforms=[web, mini_program]，排除 cli |
+
+分句保护覆盖现有中英文逗号、句号、分号及顿号。未声称支持任意自然语言、历史会话迁移或真实项目验收。
+
+### RED → GREEN
+
+先在两个授权测试文件新增 4 个方法并扩展原有回归，再修改生产源码。以下同一条命令 RED 退出 1：`Ran 10 tests in 0.061s / FAILED (failures=34)`；GREEN 退出 0：`Ran 10 tests in 0.061s / OK`。
+
+```powershell
+python -B -X utf8 -m unittest -v tests.test_product_intake.IntakeTests.test_postponed_excluded_platforms_do_not_enter_requested_scope tests.test_product_intake.IntakeTests.test_postponed_exclusion_stays_with_its_platform_and_clause tests.test_product_intake.IntakeTests.test_only_excluded_platforms_still_need_clarification tests.test_product_intake.IntakeTests.test_ordered_platform_answers_record_primary_and_later_platforms tests.test_product_intake.IntakeTests.test_unordered_platform_answers_still_need_scope_order tests.test_product_intake.IntakeTests.test_excluded_platforms_do_not_enter_requested_scope tests.test_product_decisions.DecisionTests.test_postponed_excluded_platforms_are_not_recommended tests.test_product_decisions.DecisionTests.test_single_platform_reason_does_not_request_multi_platform_order tests.test_product_decisions.DecisionTests.test_ordered_platform_recommendation_is_ready_and_records_later_scope tests.test_product_decisions.DecisionTests.test_unordered_platform_recommendations_do_not_claim_launch_order
+```
+
+| 含失败断言的方法 | RED 失败数 |
+|---|---:|
+| intake: test_postponed_excluded_platforms_do_not_enter_requested_scope | 12 |
+| intake: test_postponed_exclusion_stays_with_its_platform_and_clause | 1 |
+| intake: test_only_excluded_platforms_still_need_clarification（扩展） | 3 |
+| decisions: test_postponed_excluded_platforms_are_not_recommended | 10 |
+| decisions: test_single_platform_reason_does_not_request_multi_platform_order | 8 |
+
+34 个失败均为预期业务断言，没有导入或运行错误。其余 5 个方法以及新增方法中的既有正确边界在 RED 时已通过。完整原始 RED 输出保存在指定进度文件。
+
+### 指定验证
+
+```powershell
+python -B -X utf8 scripts/build_installation_manifest.py
+python -B -X utf8 scripts/opencoding_preflight.py --runtime-root . --skill skills/opencoding/SKILL.md
+```
+
+均退出 0；native / skill 均 `integrity=matched`，`route=native-only`，`issues=[]`，native origin 指向本 worktree。manifest SHA-256：`b1c124c7d05d9930a6b1848efccac9c46a5773d99e0bd16c046e2076bbadfe3d`；`source_base_commit=48abe08832543502bb9294e49b22d3ab362f6f65`。
+
+```powershell
+python -B -X utf8 -m unittest tests.test_product_intake tests.test_product_decisions tests.test_product_documents tests.test_product_service tests.test_product_cli
+python -B -X utf8 -m unittest
+```
+
+指定 5 模块：`Ran 80 tests in 49.418s / OK`，退出 0。
+
+精确全量命令 `python -B -X utf8 -m unittest`：`Ran 838 tests in 841.882s / OK (skipped=4)`，退出 0，即 834 通过、4 跳过、0 失败。完整原始输出已存入进度文件。授权撤销、账本未绑定和损坏提示来自既有 `test_product_autorun_security.py` 的拒绝行为测试；打包测试按原规则保留临时工作目录。此处记录本轮实际终态，不借用此前 834 项结果。
+
+`git diff --check` 退出 0，无空白错误；文档的 LF → CRLF 提示来自既有 Git 行尾配置。
+
+### 交付范围
+
+只修改 `opencoding/intake.py`、`opencoding/decisions.py`、`opencoding/installation_manifest.json`、`tests/test_product_intake.py`、`tests/test_product_decisions.py`、本报告，以及外部进度文件 `E:/OCRA智能体编排/orchestration/state/progress/oc06-native-fixes-20261108-fix2.md`。本节随修复提交保存，提交 SHA 见进度文件及 worker_done；已有未跟踪缓存和 domain target 保留且不纳入提交。
+
+知识库 OpenCoding 上游修复记录为 `pending-user`，仅作参考；Hindsight `available=false`（WinError 10013），未取得召回。没有安装依赖、push、合并、发布、修改 APG / 全局配置或使用其他智能体。最后一轮独立复核由协调器发起；自动回归与 preflight 不能替代该审核和用户验收。

@@ -57,6 +57,8 @@ class IntakeTests(unittest.TestCase):
     def test_ordered_platform_answers_record_primary_and_later_platforms(self):
         for answer, primary, later in (
             ("先网页，小程序以后再说", "web", "mini_program"),
+            ("先网页，小程序以后再做", "web", "mini_program"),
+            ("先网页，小程序之后再做", "web", "mini_program"),
             ("网页，后续可能做小程序", "web", "mini_program"),
             ("先网页，后小程序", "web", "mini_program"),
             ("小程序以后再说，先网页", "web", "mini_program"),
@@ -112,8 +114,46 @@ class IntakeTests(unittest.TestCase):
                 self.assertEqual(parsed["platforms"], [primary])
                 self.assertNotIn("platform", [row["id"] for row in next_questions(session)])
 
+    def test_postponed_excluded_platforms_do_not_enter_requested_scope(self):
+        for answer, primary in (
+            ("先网页，小程序以后也不做", "web"),
+            ("先网页，小程序之后不做", "web"),
+            ("先网页，小程序暂时不考虑", "web"),
+            ("先网页，小程序后续不要", "web"),
+            ("先网页，小程序也不做", "web"),
+            ("先网页，小程序都不要", "web"),
+            ("先网页，小程序先不做", "web"),
+            ("先网页，小程序之后暂不做", "web"),
+            ("先网页，小程序以后也暂时都先不考虑", "web"),
+            ("先网页，小程序 以后 也 暂时 都 先 不考虑", "web"),
+            ("先网页，微信小程序以后也不做", "web"),
+            ("先小程序，网页以后也不做", "mini_program"),
+        ):
+            with self.subTest(answer=answer):
+                session = answer_question(new_session("工具"), "platform", answer)
+                parsed = session["requirements"]["platform"]
+                self.assertEqual(parsed["kind"], "known")
+                self.assertEqual(parsed["value"], primary)
+                self.assertEqual(parsed["platforms"], [primary])
+                self.assertNotIn("platform", [row["id"] for row in next_questions(session)])
+
+    def test_postponed_exclusion_stays_with_its_platform_and_clause(self):
+        for separator in ("，", ",", "。", "；", ";", "、"):
+            with self.subTest(separator=separator):
+                parsed = interpret_answer("platform", f"网页以后{separator}不做小程序")
+                self.assertEqual(parsed["kind"], "known")
+                self.assertEqual(parsed["platforms"], ["web"])
+        for answer in ("网页以后小程序不做", "先网页，小程序以后再做，命令行之后不做"):
+            with self.subTest(answer=answer):
+                parsed = interpret_answer("platform", answer)
+                self.assertEqual(parsed["kind"], "known")
+                self.assertEqual(parsed["value"], "web")
+                expected = ["web", "mini_program"] if "先网页" in answer else ["web"]
+                self.assertEqual(parsed["platforms"], expected)
+
     def test_only_excluded_platforms_still_need_clarification(self):
-        for answer in ("不做小程序", "不要小程序", "暂不做小程序", "小程序不做", "小程序暂不做"):
+        for answer in ("不做小程序", "不要小程序", "暂不做小程序", "小程序不做", "小程序暂不做",
+                       "小程序以后也不做", "小程序之后不做", "小程序暂时不考虑"):
             with self.subTest(answer=answer):
                 parsed = interpret_answer("platform", answer)
                 self.assertEqual(parsed["kind"], "ambiguous")

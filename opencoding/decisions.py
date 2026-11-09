@@ -128,10 +128,11 @@ def _platform_recommendation(requirements: dict[str, dict[str, Any]]) -> dict[st
     else:
         primary = requirement["value"] if requirement.get("kind") == "known" else requested[0]
         confidence = "high" if requirement.get("kind") == "known" else "medium"
-        reason = "根据用户明确提到的平台生成建议；多个平台需要确认首要范围和顺序。"
+        reason = "根据用户明确提到的单个平台生成建议。"
         if len(requested) > 1 and requirement.get("kind") == "known":
             reason = f"用户已明确首发平台为 {primary}；后续平台：{', '.join(requested[1:])}，实施前再确认范围。"
         elif len(requested) > 1:
+            reason = "根据用户明确提到的平台生成建议；多个平台需要确认首要范围和顺序。"
             unresolved.append("platform:multiple_targets_need_scope_order")
     if requirement.get("kind") in {"unknown", "ambiguous", "conflict"}:
         unresolved.append("platform:needs_user_confirmation")

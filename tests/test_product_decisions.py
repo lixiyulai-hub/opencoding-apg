@@ -32,6 +32,8 @@ def complete_session(platform, **overrides):
 class DecisionTests(unittest.TestCase):
     def test_ordered_platform_recommendation_is_ready_and_records_later_scope(self):
         for answer, primary, later in (("先网页，小程序以后再说", "web", "mini_program"),
+                                      ("先网页，小程序以后再做", "web", "mini_program"),
+                                      ("先网页，小程序之后再做", "web", "mini_program"),
                                       ("网页，后续可能做小程序", "web", "mini_program"),
                                       ("先小程序，网页以后再说", "mini_program", "web")):
             with self.subTest(answer=answer):
@@ -78,6 +80,30 @@ class DecisionTests(unittest.TestCase):
                     self.assertNotIn("后续平台", value["platforms"]["reason"])
                 else:
                     self.assertIn("后续平台：cli", value["platforms"]["reason"])
+
+    def test_postponed_excluded_platforms_are_not_recommended(self):
+        for answer in ("先网页，小程序以后也不做", "先网页，小程序之后不做", "先网页，小程序暂时不考虑",
+                       "先网页，小程序后续不要", "先网页，小程序也不做", "先网页，小程序都不要",
+                       "先网页，小程序先不做", "先网页，小程序之后暂不做",
+                       "先网页，小程序以后也暂时都先不考虑", "先网页，微信小程序以后也不做"):
+            with self.subTest(answer=answer):
+                value = build_recommendation(complete_session(answer))
+                self.assertEqual(value["platforms"]["requested"], ["web"])
+                self.assertEqual(value["platforms"]["primary"], "web")
+                self.assertEqual(value["status"], "ready")
+                self.assertEqual(value["unresolved"], [])
+                self.assertNotIn("mini_program", value["platforms"]["reason"])
+                self.assertNotIn("后续平台", value["platforms"]["reason"])
+
+    def test_single_platform_reason_does_not_request_multi_platform_order(self):
+        for answer in (*SUPPORTED_PLATFORMS, "不做小程序，先网页"):
+            with self.subTest(answer=answer):
+                value = build_recommendation(complete_session(answer))
+                self.assertEqual(len(value["platforms"]["requested"]), 1)
+                self.assertEqual(value["status"], "ready")
+                self.assertNotIn("多个平台", value["platforms"]["reason"])
+                self.assertNotIn("顺序", value["platforms"]["reason"])
+                self.assertNotIn("后续平台", value["platforms"]["reason"])
 
     def test_platform_unresolved_reason_has_one_canonical_prefix(self):
         value = build_recommendation(complete_session("网页和小程序"))

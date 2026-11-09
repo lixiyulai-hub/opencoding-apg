@@ -82,7 +82,8 @@ def _platforms_in(value: str) -> tuple[list[str], list[str]]:
     normalised = _normalise(value)
     requested: list[str] = []
     excluded: list[str] = []
-    negative_pattern = re.compile(r"(?:暂不做|不做|不要|不选|排除|不用|不想用|无需|不支持|no)\s*(?:使用\s*)?")
+    negative_pattern = re.compile(r"(?:暂不做|不做|不考虑|不要|不选|排除|不用|不想用|无需|不支持|no)\s*(?:使用\s*)?")
+    suffix_negative_pattern = re.compile(rf"\s*(?:(?:以后|之后|后续|暂时|也|都|先)\s*)*{negative_pattern.pattern}")
     positive_pattern = re.compile(r"(?:只用|只要|仅用|仅限|首选|优先选择)\s*")
     for platform, aliases in _PLATFORM_ALIASES.items():
         for alias in sorted(aliases, key=len, reverse=True):
@@ -94,13 +95,13 @@ def _platforms_in(value: str) -> tuple[list[str], list[str]]:
             clause = normalised[boundary + 1:]
             relative = start - boundary - 1
             context = clause[max(0, relative - 16):relative]
-            suffix = clause[relative + len(alias):relative + len(alias) + 10]
+            suffix = re.split(r"[，,。；;、\n]", clause[relative + len(alias):], maxsplit=1)[0]
             negatives = list(negative_pattern.finditer(clause[:relative]))
             positives = list(positive_pattern.finditer(clause[:relative]))
             latest_negative = negatives[-1].start() if negatives else -1
             latest_positive = positives[-1].start() if positives else -1
             excluded_before = latest_negative > latest_positive and latest_negative >= 0
-            excluded_after = negative_pattern.match(suffix.lstrip()) is not None
+            excluded_after = suffix_negative_pattern.match(suffix) is not None
             excluded_here = excluded_before or excluded_after
             if excluded_here:
                 excluded.append(platform)
