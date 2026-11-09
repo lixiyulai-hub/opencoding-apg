@@ -106,3 +106,80 @@ test_cli_frontier_displays_reason_and_old_new_answers (tests.test_product_cli.Pr
 Ran 14 tests in 0.104s
 FAILED (failures=31)
 ```
+
+## 返修：#7 平台顺序误判（fix1，2026-11-08）
+
+业务键：`oc06-native-fixes-20261108-fix1`，attempt 1。基线：`f42f6f93ab520327e1abea8236921780f281ba04`；分支：`oc06/native-intake-fixes-20261108`。审核进度文件记录全量 829 项 OK（skip 4），但 #7 审核结论为 FAIL；本节保留该失败边界，记录第一次返修。
+
+当前状态：定向及全量验证通过；独立复核由协调器后续发起，尚未通过。
+
+### 修复行为
+
+`_ordered_platforms` 保留无 first 时必须有 later 的既有检查，并要求除首发以外的所有请求平台都在明确的 later 集合中。首发标记不再自动替其余平台补出“后续”含义。`_platforms_in` 的排除词增加“不做/暂不做”，平台前后共用该规则；排除项不会进入请求列表，后续推荐直接消费正确列表。本次无需修改 `decisions.py`。
+
+| 回答 | 返修后的验证结果 |
+|---|---|
+| 现在要网页，也要小程序 | ambiguous；推荐 draft / low，保留顺序澄清 |
+| 目前网页，小程序也同时上 | ambiguous；推荐 draft / low，保留顺序澄清 |
+| 先网页，小程序也要 | ambiguous；推荐 draft / low，保留顺序澄清 |
+| 先网页，小程序以后再说，命令行也要 | ambiguous；每个非首发平台都必须有 later 标记 |
+| 不做小程序，先网页 | known web；platforms=[web]；推荐不含小程序或“后续平台” |
+| 不要小程序，先网页 / 暂不做小程序，先网页 | known web；platforms=[web] |
+| 小程序不做，先网页 / 小程序暂不做，先网页 | known web；platforms=[web] |
+| 不做小程序，先网页，之后做命令行 | known web；platforms=[web, cli]；后续只有 cli |
+| 不做小程序 / 暂不做小程序 | ambiguous；platforms=[]；platform_all_excluded |
+| 先网页，小程序以后再说 / 网页，后续可能做小程序 | known web；platforms=[web, mini_program] |
+| 网页和小程序 / 网页，小程序 | ambiguous；需要澄清 |
+| 先网页、再做小程序 / 先做网页再做小程序 | ambiguous；采用规格允许的保守边界，未新增分句规则 |
+
+另覆盖反向平台顺序、微信小程序别名及原有“不要”排除；会话 next_questions 仍可重放并提供澄清项。
+
+### RED → GREEN
+
+先在两个授权测试文件新增 5 个方法并扩展既有边界测试，再修改源码。以下同一条命令修复前退出 1：`Ran 8 tests in 0.042s / FAILED (failures=30)`；修复后退出 0：`Ran 8 tests in 0.034s / OK`。
+
+```powershell
+python -B -X utf8 -m unittest -v tests.test_product_intake.IntakeTests.test_every_secondary_platform_needs_an_explicit_later_marker tests.test_product_intake.IntakeTests.test_excluded_platforms_do_not_enter_requested_scope tests.test_product_intake.IntakeTests.test_only_excluded_platforms_still_need_clarification tests.test_product_intake.IntakeTests.test_ordered_platform_answers_record_primary_and_later_platforms tests.test_product_intake.IntakeTests.test_unordered_platform_answers_still_need_scope_order tests.test_product_decisions.DecisionTests.test_unordered_platform_recommendations_do_not_claim_launch_order tests.test_product_decisions.DecisionTests.test_excluded_platforms_are_not_recommended_as_later_scope tests.test_product_decisions.DecisionTests.test_ordered_platform_recommendation_is_ready_and_records_later_scope
+```
+
+| 新增测试方法 | 修复前失败断言数 |
+|---|---:|
+| intake: test_every_secondary_platform_needs_an_explicit_later_marker | 5 |
+| intake: test_excluded_platforms_do_not_enter_requested_scope | 8 |
+| intake: test_only_excluded_platforms_still_need_clarification | 4 |
+| decisions: test_unordered_platform_recommendations_do_not_claim_launch_order | 4 |
+| decisions: test_excluded_platforms_are_not_recommended_as_later_scope | 9 |
+
+30 个失败均为预期业务断言：known 应为 ambiguous、ready 应为 draft、平台列表多出被排除项；没有测试导入或运行错误。原有有序正例、无序边界、已支持的“不要”及可选分句的保守行为在 RED 时已绿，未把既有正确行为虚报成失败。
+
+### 验证命令与输出
+
+```powershell
+python -B -X utf8 -m unittest -v tests.test_product_intake tests.test_product_decisions
+```
+
+输出：`Ran 33 tests in 0.074s / OK`，退出 0。
+
+```powershell
+python -B -X utf8 scripts/build_installation_manifest.py
+python -B -X utf8 scripts/opencoding_preflight.py --runtime-root . --skill skills/opencoding/SKILL.md
+```
+
+两条命令均退出 0；preflight：native / skill 均 `integrity=matched`，`route=native-only`，`issues=[]`。实际 native origin 为当前 worktree。manifest SHA-256：`127788c7b81b2d9daeaf5e6f7b05b60d61d1bb281d1ba08749ef9239547884bd`；`source_base_commit=f42f6f93ab520327e1abea8236921780f281ba04`。
+
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+python -X utf8 -m unittest
+```
+
+输出：`Ran 834 tests in 749.564s / OK (skipped=4)`，退出 0，即 830 通过、4 跳过、0 失败。`grant_revoked`、账本未绑定/损坏拒绝提示来自既有安全测试；测试还按既有规则保留临时打包目录。
+
+进度文件保留了完整输出，其中空 stderr 行经 PowerShell `2>&1` 收集后 `.ToString()` 显示为 `System.Management.Automation.RemoteException`。以仅写入换行的 Python 命令独立复现：对象类型 `ErrorRecord`、异常消息为空、退出 0，确认该行来自输出转换；未把它作为 Python 测试异常或重跑全量的理由。该空 stderr 显示问题的知识库无相关记录，结论来自本次最小复现。
+
+### 改动与交付边界
+
+`git diff --check` 退出 0，无空白错误；文档只有既有 Git 行尾配置导致的 LF → CRLF 提示。
+
+改动：`opencoding/intake.py`、`opencoding/installation_manifest.json`、`tests/test_product_intake.py`、`tests/test_product_decisions.py`、本报告；外部进度文件：`E:/OCRA智能体编排/orchestration/state/progress/oc06-native-fixes-20261108-fix1.md`。本地提交 SHA 将写入进度文件及 worker_done。
+
+知识库查询命中 OpenCoding 上游修复记录（`pending-user`），仅作边界参考；Hindsight 返回 `available=false`、WinError 10013，未取得召回。未安装、未 push、未合并、未发布、未修改 APG 控制器或全局配置；未使用子智能体。已有未跟踪缓存和 domain target 目录不纳入提交。既有持久会话未迁移；自动回归不能代替协调器独立复核或真实项目验收。

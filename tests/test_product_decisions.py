@@ -32,6 +32,7 @@ def complete_session(platform, **overrides):
 class DecisionTests(unittest.TestCase):
     def test_ordered_platform_recommendation_is_ready_and_records_later_scope(self):
         for answer, primary, later in (("先网页，小程序以后再说", "web", "mini_program"),
+                                      ("网页，后续可能做小程序", "web", "mini_program"),
                                       ("先小程序，网页以后再说", "mini_program", "web")):
             with self.subTest(answer=answer):
                 value = build_recommendation(complete_session(answer))
@@ -41,6 +42,42 @@ class DecisionTests(unittest.TestCase):
                 self.assertIn(later, value["platforms"]["reason"])
                 self.assertIn("后续", value["platforms"]["reason"])
                 self.assertEqual(value["unresolved"], [])
+
+    def test_unordered_platform_recommendations_do_not_claim_launch_order(self):
+        for answer in ("现在要网页，也要小程序", "目前网页，小程序也同时上", "先网页，小程序也要",
+                       "先网页，小程序以后再说，命令行也要", "网页和小程序"):
+            with self.subTest(answer=answer):
+                value = build_recommendation(complete_session(answer))
+                self.assertEqual(value["status"], "draft")
+                self.assertEqual(value["platforms"]["confidence"], "low")
+                self.assertIn("platform:multiple_targets_need_scope_order", value["unresolved"])
+                self.assertNotIn("首发平台", value["platforms"]["reason"])
+                self.assertNotIn("后续平台", value["platforms"]["reason"])
+
+    def test_excluded_platforms_are_not_recommended_as_later_scope(self):
+        for answer, requested, excluded in (
+            ("不做小程序，先网页", ["web"], "mini_program"),
+            ("不要小程序，先网页", ["web"], "mini_program"),
+            ("暂不做小程序，先网页", ["web"], "mini_program"),
+            ("先网页，不做小程序", ["web"], "mini_program"),
+            ("先网页，暂不做小程序", ["web"], "mini_program"),
+            ("小程序不做，先网页", ["web"], "mini_program"),
+            ("小程序暂不做，先网页", ["web"], "mini_program"),
+            ("不做微信小程序，先网页", ["web"], "mini_program"),
+            ("不做网页，先小程序", ["mini_program"], "web"),
+            ("不做小程序，先网页，之后做命令行", ["web", "cli"], "mini_program"),
+        ):
+            with self.subTest(answer=answer):
+                value = build_recommendation(complete_session(answer))
+                self.assertEqual(value["platforms"]["requested"], requested)
+                self.assertEqual(value["platforms"]["primary"], requested[0])
+                self.assertEqual(value["status"], "ready")
+                self.assertEqual(value["unresolved"], [])
+                self.assertNotIn(excluded, value["platforms"]["reason"])
+                if len(requested) == 1:
+                    self.assertNotIn("后续平台", value["platforms"]["reason"])
+                else:
+                    self.assertIn("后续平台：cli", value["platforms"]["reason"])
 
     def test_platform_unresolved_reason_has_one_canonical_prefix(self):
         value = build_recommendation(complete_session("网页和小程序"))

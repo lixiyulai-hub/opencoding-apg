@@ -72,11 +72,54 @@ class IntakeTests(unittest.TestCase):
                 self.assertEqual(session["answers"]["platform"], answer)
 
     def test_unordered_platform_answers_still_need_scope_order(self):
-        for answer in ("网页和小程序", "先网页和小程序", "以后做网页和小程序"):
+        for answer in ("网页和小程序", "网页，小程序", "先网页和小程序", "以后做网页和小程序",
+                       "先网页、再做小程序", "先做网页再做小程序"):
             with self.subTest(answer=answer):
                 parsed = interpret_answer("platform", answer)
                 self.assertEqual(parsed["kind"], "ambiguous")
                 self.assertIn("platform_multiple_targets_need_scope_order", parsed["reason_codes"])
+
+    def test_every_secondary_platform_needs_an_explicit_later_marker(self):
+        for answer in ("现在要网页，也要小程序", "目前网页，小程序也同时上", "先网页，小程序也要",
+                       "先小程序，网页也要", "先网页，小程序以后再说，命令行也要"):
+            with self.subTest(answer=answer):
+                session = answer_question(new_session("分期产品"), "platform", answer)
+                parsed = session["requirements"]["platform"]
+                self.assertEqual(parsed["kind"], "ambiguous")
+                self.assertIsNone(parsed["value"])
+                self.assertIn("platform_multiple_targets_need_scope_order", parsed["reason_codes"])
+                question = next(row for row in next_questions(session) if row["id"] == "platform")
+                self.assertEqual(question["status"], "needs_clarification")
+
+    def test_excluded_platforms_do_not_enter_requested_scope(self):
+        for answer, primary in (
+            ("不做小程序，先网页", "web"),
+            ("不要小程序，先网页", "web"),
+            ("暂不做小程序，先网页", "web"),
+            ("先网页，不做小程序", "web"),
+            ("先网页，不要小程序", "web"),
+            ("先网页，暂不做小程序", "web"),
+            ("小程序不做，先网页", "web"),
+            ("小程序暂不做，先网页", "web"),
+            ("不做微信小程序，先网页", "web"),
+            ("不做网页，先小程序", "mini_program"),
+        ):
+            with self.subTest(answer=answer):
+                session = answer_question(new_session("工具"), "platform", answer)
+                parsed = session["requirements"]["platform"]
+                self.assertEqual(parsed["kind"], "known")
+                self.assertEqual(parsed["value"], primary)
+                self.assertEqual(parsed["platforms"], [primary])
+                self.assertNotIn("platform", [row["id"] for row in next_questions(session)])
+
+    def test_only_excluded_platforms_still_need_clarification(self):
+        for answer in ("不做小程序", "不要小程序", "暂不做小程序", "小程序不做", "小程序暂不做"):
+            with self.subTest(answer=answer):
+                parsed = interpret_answer("platform", answer)
+                self.assertEqual(parsed["kind"], "ambiguous")
+                self.assertIsNone(parsed["value"])
+                self.assertEqual(parsed["platforms"], [])
+                self.assertEqual(parsed["reason_codes"], ["platform_all_excluded"])
 
     def test_reordering_primary_platform_requires_confirmation(self):
         session = answer_question(new_session("分期产品"), "platform", "先网页，小程序以后再说")

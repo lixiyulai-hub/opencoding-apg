@@ -82,7 +82,7 @@ def _platforms_in(value: str) -> tuple[list[str], list[str]]:
     normalised = _normalise(value)
     requested: list[str] = []
     excluded: list[str] = []
-    negative_pattern = re.compile(r"(?:不要|不选|排除|不用|不想用|无需|不支持|no)\s*(?:使用\s*)?")
+    negative_pattern = re.compile(r"(?:暂不做|不做|不要|不选|排除|不用|不想用|无需|不支持|no)\s*(?:使用\s*)?")
     positive_pattern = re.compile(r"(?:只用|只要|仅用|仅限|首选|优先选择)\s*")
     for platform, aliases in _PLATFORM_ALIASES.items():
         for alias in sorted(aliases, key=len, reverse=True):
@@ -100,7 +100,7 @@ def _platforms_in(value: str) -> tuple[list[str], list[str]]:
             latest_negative = negatives[-1].start() if negatives else -1
             latest_positive = positives[-1].start() if positives else -1
             excluded_before = latest_negative > latest_positive and latest_negative >= 0
-            excluded_after = re.match(r"^\s*(?:不要|不选|排除|不用)", suffix) is not None
+            excluded_after = negative_pattern.match(suffix.lstrip()) is not None
             excluded_here = excluded_before or excluded_after
             if excluded_here:
                 excluded.append(platform)
@@ -135,6 +135,8 @@ def _ordered_platforms(value: str, requested: list[str]) -> list[str] | None:
     if len(candidates) != 1 or (not first and not later) or set(mentioned) != set(requested):
         return None
     primary = candidates[0]
+    if set(requested) - {primary} != set(later):
+        return None
     return [primary, *dict.fromkeys(item for item in mentioned if item != primary)]
 
 
