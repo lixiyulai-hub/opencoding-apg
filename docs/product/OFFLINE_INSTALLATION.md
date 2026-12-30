@@ -14,7 +14,7 @@ Copy-Item .\skills\opencoding "$env:USERPROFILE\.workbuddy\skills\opencoding" -R
 
 将目标路径替换为对应宿主的用户技能目录即可。Codex、Claude、Cursor、WorkBuddy、CodeBuddy 和 Trae 使用同一个 `SKILL.md`；Claude 或 Cursor 需要显式 `/opencoding` 命令时，再复制 `skills/opencoding/commands/opencoding.md` 到宿主的 `commands` 目录。技能入口会优先使用仓库的 `python -m opencoding` 运行时；涉及审计、采用、变更计划和 Gate 的底层控制器仍使用 `adaptive-project-governance` 兼容实现。
 
-复制技能不会安装 Python 运行时。若要从其他新项目调用同一份可信源码，可在已安装的 `opencoding/` 内建立仅供本机使用的 `runtime.local.json`，填写 `runtime_root`（OpenCoding 源码根目录）、`python`（解释器绝对路径）和可选 `apg_root`（已安装 APG 目录）。该文件不要提交到 GitHub。Agent 应从运行时目录执行模块命令，并通过绝对 `--root` 指向你的新项目；两者不能混用。没有本机定位文件时，使用明确指定的源码目录或已安装的运行时，缺失时如实报告。
+复制技能不会安装 Python 运行时。若要从其他新项目调用同一份可信源码，可在已安装的 `opencoding/` 内建立仅供本机使用的 `runtime.local.json`，填写 `runtime_root`（OpenCoding 源码根目录）、`python`（解释器绝对路径）和可选 `apg_root`（已安装 APG 目录；没有另外安装就填仓库里的 `controllers/apg-0.3.0`）。该文件不要提交到 GitHub。Agent 应从运行时目录执行模块命令，并通过绝对 `--root` 指向你的新项目；两者不能混用。没有本机定位文件时，使用明确指定的源码目录或已安装的运行时，缺失时如实报告。
 
 ## 安装本地 wheel
 

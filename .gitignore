@@ -1,3 +1,6 @@
 ﻿# 本批开发证据与合成运行产物（不纳入产品提交）
 .opencoding-dev-runs/
 skills/opencoding/runtime.local.json
+__pycache__/
+*.py[cod]
+services/domain/target/

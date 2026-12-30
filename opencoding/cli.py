@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Mapping
 
+from .intake import interpret_answer
 from . import grants, uxtext
 from .safety import sanitize_text
 from .service import (
@@ -425,6 +426,46 @@ def _prompt(input_fn: Callable[[str], str], message: str) -> str:
         raise
 
 
+# 用户说“不知道”时给出的推荐答案；用户明确同意后才当作回答提交。
+_SUGGESTIONS = {
+    "audience": ("先给我自己和身边几个人用", "人少，最容易试出好不好用。"),
+    "platform": ("网页", "手机和电脑都能打开，不用安装。"),
+    "data_persistence": ("需要", "不保存的话，关掉就没了。"),
+    "cross_device": ("不需要", "先在一台设备上用顺，以后再加。"),
+    "file_storage": ("不需要", "先把文字内容做好，图片和附件以后再加。"),
+    "external_data": ("不需要", "接别的服务要申请账号，有的还收费，第一版先不接。"),
+    "admin_access": ("不需要", "人少的时候自己管就行，不用单独做后台。"),
+    "account_access": ("不需要", "登录会带来密码和隐私的问题，第一版能不做就不做。"),
+    "notifications": ("不需要", "先手动打开看，确实常忘再加提醒。"),
+    "payments": ("不需要", "收钱风险最高，第一版先不碰。"),
+    "multi_user": ("不需要", "先保证一个人能用好，再加多人一起用。"),
+}
+_PLATFORM_NAMES = {
+    "windows": "Windows", "macos": "Mac", "ios": "苹果手机", "android": "安卓手机",
+    "web": "网页", "mini_program": "小程序", "cli": "命令行",
+}
+_SHARED_WORDS = ("互相", "一起", "多人", "报名", "组队", "协作", "同事", "团队")
+_AGREE = {"同意", "好", "好的", "行", "就这样", "听你的", "按推荐", "ok"}
+
+
+def _suggestion(view: dict[str, Any], question_id: str) -> tuple[str, str] | None:
+    """Return the recommended answer only while this question is answered with “不知道”."""
+
+    requirement = view["session"]["requirements"].get(question_id, {})
+    if requirement.get("kind") != "unknown" or requirement.get("conflict"):
+        return None
+    if question_id == "outcome":
+        return f"能顺利做完这件事：{view['session']['goal']}", "第一版先把你最想解决的这一件事做成。"
+    goal = view["session"]["goal"]
+    if question_id == "platform":
+        mentioned = interpret_answer("platform", goal)
+        if mentioned["kind"] == "known":
+            return _PLATFORM_NAMES[mentioned["value"]], "你一开始说的就是它。"
+    if question_id == "multi_user" and any(word in goal for word in _SHARED_WORDS):
+        return "需要", "你要做的事本来就是几个人一起用。"
+    return _SUGGESTIONS.get(question_id)
+
+
 def _wizard(root: str, resume: str | None, input_fn: Callable[[str], str]) -> int:
     if resume:
         view = session_view(root, resume)
@@ -445,8 +486,12 @@ def _wizard(root: str, resume: str | None, input_fn: Callable[[str], str]) -> in
     while view["frontier"]:
         _print_frontier(view)
         question = view["frontier"][0]
+        suggestion = _suggestion(view, question["id"])
+        if suggestion:
+            print(f"拿不准没关系。我的推荐：{suggestion[0]}。理由：{suggestion[1]}")
+            print("同意就回答“同意”，不同意就说你的想法。")
         try:
-            answer = _prompt(input_fn, f"{question['question']}\n回答（输入“取消”退出）：").strip()
+            answer = _prompt(input_fn, f"{question['question']}\n回答（拿不准就说“不知道”；输入“取消”退出）：").strip()
         except EOFError:
             print("已暂停；会话已保存，可用 --resume 恢复。")
             _note_pause(root, category="user_pause", action="回答问题", reason="输入流结束，用户暂停。", source_layer="tool", auto_path="会话已保存，可用 --resume 恢复。")
@@ -459,6 +504,8 @@ def _wizard(root: str, resume: str | None, input_fn: Callable[[str], str]) -> in
             print("回答不能为空，本轮仍需确认。")
             _note_pause(root, category="repeat_question", action="回答问题", reason="用户提交了空回答。", auto_path="继续等待当前问题的有效回答。")
             continue
+        if suggestion and answer.lower() in _AGREE:
+            answer = suggestion[0]
         result = submit_answer(root, view["session"]["id"], view["session"]["revision"], question["id"], answer)
         if result.get("status") in {"busy", "stale"}:
             print("会话版本或写入锁发生变化，已拒绝本次回答；请重新查看会话。")
@@ -466,7 +513,7 @@ def _wizard(root: str, resume: str | None, input_fn: Callable[[str], str]) -> in
             return 2
         view = result
         requirement = view["session"]["requirements"].get(question["id"], {})
-        if requirement.get("kind") in {"unknown", "ambiguous", "conflict"}:
+        if requirement.get("kind") in {"unknown", "ambiguous", "conflict"} and not _suggestion(view, question["id"]):
             print("这个回答还不能形成明确判断，请在当前问题上补充或修改。")
 
     preview = preview_session(root, view["session"]["id"])

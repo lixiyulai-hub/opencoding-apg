@@ -385,5 +385,51 @@ class ProductCliSubprocessTests(unittest.TestCase):
                 self.assertEqual(inventory(root), before)
 
 
+class UnknownAnswerSuggestionTests(unittest.TestCase):
+    """回答“不知道”时给推荐，同意后继续往下走，不再重复追问。"""
+
+    def _run(self, answers):
+        import contextlib
+        import io
+        import tempfile
+        from opencoding import cli
+        from opencoding.service import session_view
+
+        queue = iter(answers)
+        with tempfile.TemporaryDirectory() as root:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli._wizard(root, None, lambda _message: next(queue))
+            files = list((Path(root) / ".opencoding" / "sessions").glob("*.json"))
+            view = session_view(root, files[0].stem)
+            documents = sorted(item.name for item in Path(root).glob("*.md"))
+        self.assertIsNone(next(queue, None))
+        return code, view["session"], out.getvalue(), documents
+
+    def test_every_question_can_be_finished_by_accepting_suggestions(self):
+        answers = ["做一个借书登记工具"] + ["不知道", "同意"] * len(QUESTION_DEFINITIONS) + ["确认"]
+        code, session, output, documents = self._run(answers)
+        self.assertEqual(0, code)
+        self.assertIn("我的推荐：网页", output)
+        self.assertEqual("web", session["requirements"]["platform"]["value"])
+        self.assertIs(True, session["requirements"]["data_persistence"]["value"])
+        self.assertIs(False, session["requirements"]["payments"]["value"])
+        self.assertIn("做一个借书登记工具", session["answers"]["outcome"])
+        self.assertIn("plan.md", documents)
+
+    def test_suggestions_follow_the_stated_goal(self):
+        answers = ["做一个小程序，让邻居互相约遛狗"] + ["不知道", "同意"] * len(QUESTION_DEFINITIONS) + ["拒绝"]
+        _code, session, _output, _documents = self._run(answers)
+        self.assertEqual("mini_program", session["requirements"]["platform"]["value"])
+        self.assertIs(True, session["requirements"]["multi_user"]["value"])
+
+    def test_user_can_overrule_a_suggestion(self):
+        answers = ["做一个借书登记工具"] + ["不知道", "同意"] * 3 + ["不知道", "不需要"]
+        answers += ["不需要"] * (len(QUESTION_DEFINITIONS) - 4) + ["拒绝"]
+        _code, session, _output, documents = self._run(answers)
+        self.assertIs(False, session["requirements"]["data_persistence"]["value"])
+        self.assertEqual([], documents)
+
+
 if __name__ == "__main__":
     unittest.main()

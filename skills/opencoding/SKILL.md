@@ -35,9 +35,15 @@ When this skill is installed from the `opencoding-apg` repository, prefer the re
 python -m opencoding --root <authorized-project> --status --json
 ```
 
-For audit, adoption, plan-change, and check operations, use the host-local `adaptive-project-governance/scripts/project_governance.py` when that compatibility controller is installed. If neither the repository runtime nor the APG controller is available, report the missing installation instead of inventing a path or claiming that the workflow ran.
+For audit, init, adoption, plan-change, check, and doctor operations, use the host-local `adaptive-project-governance/scripts/project_governance.py` when that compatibility controller is installed. Otherwise use the copy shipped with the repository: `python -B -X utf8 <runtime_root>/controllers/apg-0.3.0/scripts/project_governance.py audit <authorized-project>`. No extra download is needed. If neither the repository runtime nor the APG controller is available, report the missing installation instead of inventing a path or claiming that the workflow ran.
 
 Use `--apply` only after the user has authorized the exact project root, bounded paths, approval inputs, and rollback treatment. Do not perform global configuration changes, dependency changes, deployment, credential use, payment, remote Git operations, or publication merely because OpenCoding was invoked.
+
+## Talking with beginners
+
+- Use plain language and ask one question at a time. Attach a recommended answer and a one-sentence reason to every question.
+- When the user says they do not know, explain the recommendation and ask whether they agree. Record it only after they agree; never leave them repeating the same question.
+- Show the plan before writing files. Build the smallest usable piece first, then tell the user how to open it, what to click, and what they should see.
 
 ## Product boundary
 

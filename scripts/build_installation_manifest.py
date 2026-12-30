@@ -13,6 +13,6 @@ manifest = {
     "runtime": {"version": version, "files": {
         path.name: sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() for path in sorted((root / "opencoding").glob("*.py"))}},
     "skill": {"version": "0.1.1", "sha256": sha256((root / "skills/opencoding/SKILL.md").read_bytes().replace(b"\r\n", b"\n")).hexdigest()},
-    "apg": {"bundled": False, "compatibility": "unverified"},
+    "apg": {"bundled": False, "repository_copy": "controllers/apg-0.3.0", "compatibility": "unverified"},
 }
 (root / "opencoding/installation_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")

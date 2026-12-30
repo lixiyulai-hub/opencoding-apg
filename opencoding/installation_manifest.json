@@ -1,7 +1,8 @@
 {
   "apg": {
     "bundled": false,
-    "compatibility": "unverified"
+    "compatibility": "unverified",
+    "repository_copy": "controllers/apg-0.3.0"
   },
   "runtime": {
     "files": {
@@ -12,7 +13,7 @@
       "aiconfig.py": "8a387629939a7e6f0f1f7a81957dd4afd600c937e2c4d0c484d2d25990ae5156",
       "autorun.py": "abf59c5712c2ec2b5cc18d25aadb0567c73f20ebde296f283eca7b55ac7af0b2",
       "business_scenarios.py": "65a5f4a7aecdd65401a8a95a8453d9472863de71bb3d608308198929a0567e0d",
-      "cli.py": "e33c73e33536977d57de1a9ab881f34330ce39dd10201bf3c8fa16d36dd83015",
+      "cli.py": "86cd1125cd5a25fadcf8a389fc74bbdaee65d44646a98a8a6156378be3c69e20",
       "codex_host.py": "5015eea504114d7abcc1f3aaea5ba16cc24eecc7fd817620d27d4b0011906076",
       "decisions.py": "54c4d5630301ce740a16824900d13d0d441f68d67c17e754a36d49bffe1a06d1",
       "docker_provider.py": "f067eae6aef8f1d78875a7a8381ce051b65690e5335eda876c99ff019f4778a2",
@@ -47,9 +48,9 @@
   },
   "schema_version": "1.0",
   "skill": {
-    "sha256": "983860e35e9e85f032fd587dcf40d7285d0e3128a5c1b42f14d7791c09f6932f",
+    "sha256": "05c8890df9ded3ff2443d9d7c0414e7ff3543b9770ae6cedec34586f90959256",
     "version": "0.1.1"
   },
-  "source_base_commit": "48abe08832543502bb9294e49b22d3ab362f6f65",
+  "source_base_commit": "d0f70473f5f6d70ea51f79539b70e8081c08eacd",
   "source_hash_mode": "sha256-crlf-normalized-to-lf"
 }
